@@ -1,0 +1,198 @@
+services:
+  broker:
+    image: rabbitmq:3-management-alpine
+    container_name: broker
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-guest}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASS:-guest}
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
+  order_db:
+    image: postgres:16-alpine
+    container_name: order_db
+    environment:
+      POSTGRES_DB: ${ORDER_DB_NAME:-order_db}
+      POSTGRES_USER: ${ORDER_DB_USER:-order_user}
+      POSTGRES_PASSWORD: ${ORDER_DB_PASSWORD:-order_password}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${ORDER_DB_USER:-order_user} -d ${ORDER_DB_NAME:-order_db}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    volumes:
+      - order_db_data:/var/lib/postgresql/data
+
+  payment_db:
+    image: postgres:16-alpine
+    container_name: payment_db
+    environment:
+      POSTGRES_DB: ${PAYMENT_DB_NAME:-payment_db}
+      POSTGRES_USER: ${PAYMENT_DB_USER:-payment_user}
+      POSTGRES_PASSWORD: ${PAYMENT_DB_PASSWORD:-payment_password}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${PAYMENT_DB_USER:-payment_user} -d ${PAYMENT_DB_NAME:-payment_db}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    volumes:
+      - payment_db_data:/var/lib/postgresql/data
+
+  inventory_db:
+    image: postgres:16-alpine
+    container_name: inventory_db
+    environment:
+      POSTGRES_DB: ${INVENTORY_DB_NAME:-inventory_db}
+      POSTGRES_USER: ${INVENTORY_DB_USER:-inventory_user}
+      POSTGRES_PASSWORD: ${INVENTORY_DB_PASSWORD:-inventory_password}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${INVENTORY_DB_USER:-inventory_user} -d ${INVENTORY_DB_NAME:-inventory_db}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    volumes:
+      - inventory_db_data:/var/lib/postgresql/data
+
+  shipping_db:
+    image: postgres:16-alpine
+    container_name: shipping_db
+    environment:
+      POSTGRES_DB: ${SHIPPING_DB_NAME:-shipping_db}
+      POSTGRES_USER: ${SHIPPING_DB_USER:-shipping_user}
+      POSTGRES_PASSWORD: ${SHIPPING_DB_PASSWORD:-shipping_password}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${SHIPPING_DB_USER:-shipping_user} -d ${SHIPPING_DB_NAME:-shipping_db}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    volumes:
+      - shipping_db_data:/var/lib/postgresql/data
+
+  order_service:
+    build:
+      context: .
+      dockerfile: ./order-service/Dockerfile
+    container_name: order_service
+    ports:
+      - "${ORDER_SERVICE_PORT:-3000}:3000"
+    environment:
+      BROKER_URL: ${BROKER_URL:-amqp://guest:guest@broker:5672}
+      ORDER_DATABASE_URL: ${ORDER_DATABASE_URL:-postgres://order_user:order_password@order_db:5432/order_db}
+      ORDER_SERVICE_PORT: ${ORDER_SERVICE_PORT:-3000}
+    depends_on:
+      broker:
+        condition: service_healthy
+      order_db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:3000/healthz"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+
+  payment_service:
+    build:
+      context: .
+      dockerfile: ./payment-service/Dockerfile
+    container_name: payment_service
+    ports:
+      - "${PAYMENT_SERVICE_PORT:-3001}:3001"
+    environment:
+      BROKER_URL: ${BROKER_URL:-amqp://guest:guest@broker:5672}
+      PAYMENT_DATABASE_URL: ${PAYMENT_DATABASE_URL:-postgres://payment_user:payment_password@payment_db:5432/payment_db}
+      PAYMENT_SERVICE_PORT: ${PAYMENT_SERVICE_PORT:-3001}
+    depends_on:
+      broker:
+        condition: service_healthy
+      payment_db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:3001/healthz"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+
+  inventory_service:
+    build:
+      context: .
+      dockerfile: ./inventory-service/Dockerfile
+    container_name: inventory_service
+    ports:
+      - "${INVENTORY_SERVICE_PORT:-3002}:3002"
+    environment:
+      BROKER_URL: ${BROKER_URL:-amqp://guest:guest@broker:5672}
+      INVENTORY_DATABASE_URL: ${INVENTORY_DATABASE_URL:-postgres://inventory_user:inventory_password@inventory_db:5432/inventory_db}
+      INVENTORY_SERVICE_PORT: ${INVENTORY_SERVICE_PORT:-3002}
+    depends_on:
+      broker:
+        condition: service_healthy
+      inventory_db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:3002/healthz"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+
+  shipping_service:
+    build:
+      context: .
+      dockerfile: ./shipping-service/Dockerfile
+    container_name: shipping_service
+    ports:
+      - "${SHIPPING_SERVICE_PORT:-3003}:3003"
+    environment:
+      BROKER_URL: ${BROKER_URL:-amqp://guest:guest@broker:5672}
+      SHIPPING_DATABASE_URL: ${SHIPPING_DATABASE_URL:-postgres://shipping_user:shipping_password@shipping_db:5432/shipping_db}
+      SHIPPING_SERVICE_PORT: ${SHIPPING_SERVICE_PORT:-3003}
+    depends_on:
+      broker:
+        condition: service_healthy
+      shipping_db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:3003/healthz"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+
+  notification_service:
+    build:
+      context: .
+      dockerfile: ./notification-service/Dockerfile
+    container_name: notification_service
+    ports:
+      - "${NOTIFICATION_SERVICE_PORT:-3004}:3004"
+    environment:
+      BROKER_URL: ${BROKER_URL:-amqp://guest:guest@broker:5672}
+      NOTIFICATION_SERVICE_PORT: ${NOTIFICATION_SERVICE_PORT:-3004}
+    depends_on:
+      broker:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:3004/healthz"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
+volumes:
+  order_db_data:
+  payment_db_data:
+  inventory_db_data:
+  shipping_db_data:
